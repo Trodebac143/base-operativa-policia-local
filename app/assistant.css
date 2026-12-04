@@ -46,3 +46,7 @@
 .ia-query { padding: .55rem .7rem; border-radius: .55rem; background: #e4eef9; white-space: pre-wrap; }
 .ia-turn ul { margin-block: .5rem; padding-inline-start: 1.2rem; }
 .ia-turn li + li { margin-block-start: .4rem; }
+.ia-match { padding: .75rem; margin-block: .6rem; border: 1px solid #c5d5e5; border-radius: .65rem; background: #fff; }
+.ia-match h3 { margin: 0 0 .45rem; font-size: 1rem; }
+.ia-sources { margin-block-start: .55rem; font-size: .9rem; }
+.ia-sources a { display: block; color: #214d78; text-decoration: underline; }

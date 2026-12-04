@@ -110,3 +110,92 @@ test("una lectura de alcoholemia inequívoca abre la calculadora conservando la 
   assert.deepEqual(recognizeAlcoholemia("Alcohol: 0,44 g/L"), { kind, reading: null });
   assert.equal(recognizeAlcoholemia("Un coche circula con la ITV vencida"), null);
 });
+
+test("la recuperación contextual retiene casos de ITV y seguro, y ofrece módulos guiados", async () => {
+  const { buildKnowledge } = await import("../scripts/construir-indice-asistente.mjs");
+  const { createRetriever } = await import("../supabase/functions/consultar-fichas/retrieval.mjs");
+  const categories = JSON.parse(await readFile(new URL("../contenido/estructura/categorias.json", import.meta.url), "utf8"));
+  const { knowledge } = buildKnowledge(source, categories);
+  const retrieve = createRetriever(knowledge);
+  const simultaneous = retrieve([{ user: "Un turismo ficticio circulaba con la ITV caducada y sin seguro" }]);
+  assert.ok(simultaneous.some(({ id }) => id === "TR-ITV-OP-001"));
+  assert.ok(simultaneous.some(({ id }) => id === "TR-SOA-OP-001"));
+  assert.ok(simultaneous.length <= 6);
+  assert.ok(JSON.stringify(simultaneous).length < 36000);
+  assert.deepEqual(simultaneous.find(({ id }) => id === "TR-ITV-OP-001").record,
+    source.find(({ id }) => id === "TR-ITV-OP-001"));
+  assert.ok(retrieve([{ user: "Un patinete eléctrico en la calzada" }]).some(({ id }) => id === "seguridad_vial_vmp"));
+  assert.deepEqual(retrieve([{ user: "¿Cómo hago un bizcocho?" }]), []);
+});
+
+test("una rectificación y la respuesta breve conservan la pregunta anterior y las fuentes recuperadas", async () => {
+  const { groundedReply } = await import("../supabase/functions/consultar-fichas/retrieval.mjs");
+  const vehicle = { id: "itv", category: "itv", title: "ITV vencida", keywords: ["itv"],
+    checks: ["Circulación efectiva del turismo."], warnings: ["La ITV vencida no acredita una deficiencia técnica."],
+    result: "El turismo tenía la ITV vencida." };
+  const insurance = { ...vehicle, id: "seguro", category: "seguro", title: "Seguro", keywords: ["seguro"] };
+  const first = groundedReply({
+    kind: "clarify", questionId: "itv", check: 0,
+    entries: [{ id: "itv", result: true }, { id: "seguro", warnings: [0] }],
+  }, [vehicle, insurance], []);
+  assert.match(first.question, /Circulación efectiva/);
+  assert.deepEqual(first.matches[0].points, []);
+  assert.deepEqual(first.matches[1].points, [insurance.warnings[0]]);
+  const handler = createHandler({
+    catalog, origins: [origin], authorize: () => member, knowledge: [vehicle, insurance],
+    answer: (history, candidates) => {
+      assert.equal(history[0].assistant, first.question);
+      assert.equal(history[1].user, "Rectifico: no, estaba estacionado.");
+      assert.ok(candidates.some(({ id }) => id === "itv"));
+      return { kind: "answer", entries: [{ id: "itv", checks: [0], texto: "Referencia inventada 999" }] };
+    },
+  });
+  const body = JSON.stringify({ history: [{ user: "ITV vencida y seguro.", assistant: first.question },
+    { user: "Rectifico: no, estaba estacionado." }] });
+  const response = await handler(request({ token: "piloto", body }));
+  assert.deepEqual(await response.json(), { kind: "guided", matches: [{ id: "itv", points: vehicle.checks }] });
+  assert.throws(() => groundedReply({ kind: "answer", entries: [{ id: "articulo-inventado" }] }, [vehicle], []));
+  assert.deepEqual(groundedReply({ kind: "clarify", questionId: "itv", check: 0 }, [vehicle], [{ assistant: first.question }]),
+    { kind: "none" });
+});
+
+test("el proveedor mantiene un único envío por turno y diferencia cuota y conexión", async () => {
+  const { geminiGrounding } = await import("../supabase/functions/consultar-fichas/gemini.mjs");
+  for (const [status, error] of [[429, "provider_quota"], [503, "provider_http_error"]]) {
+    let calls = 0;
+    const provider = geminiGrounding({
+      apiKey: "ficticia",
+      fetcher: async (_url, options) => {
+        calls++;
+        const body = JSON.parse(options.body);
+        assert.equal(body.tools, undefined);
+        assert.equal(JSON.parse(body.contents[0].parts[0].text).candidates.length, 1);
+        return new Response(null, { status });
+      },
+    });
+    await assert.rejects(() => provider([{ user: "ITV vencida" }], [{ id: "itv" }]), { message: error });
+    assert.equal(calls, 1);
+  }
+});
+
+test("el índice de Pages se actualiza con caché y conserva la copia empaquetada si falla", async () => {
+  const { cachedRetriever } = await import("../supabase/functions/consultar-fichas/retrieval.mjs");
+  const original = { id: "itv", category: "itv", title: "ITV", keywords: ["itv"], checks: [], warnings: [] };
+  const updated = { ...original, id: "itv-nuevo" };
+  let now = 0;
+  let calls = 0;
+  const retrieve = cachedRetriever([original], {
+    url: "https://example.test/indice.json",
+    now: () => now,
+    fetcher: () => {
+      calls++;
+      if (calls === 1) return new Response(null, { status: 404 });
+      return Response.json({ knowledge: [updated] }, { headers: { etag: "revision-ficticia" } });
+    },
+  });
+  assert.equal((await retrieve([{ user: "ITV" }]))[0].id, original.id);
+  assert.equal((await retrieve([{ user: "ITV" }]))[0].id, original.id);
+  now = 300000;
+  assert.equal((await retrieve([{ user: "ITV" }]))[0].id, updated.id);
+  assert.equal(calls, 2);
+});

@@ -1,12 +1,16 @@
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
-import { buildCatalog } from "../supabase/functions/consultar-fichas/core.mjs";
+import { buildKnowledge } from "./construir-indice-asistente.mjs";
 
 const destination = new URL("../work/asistente/", import.meta.url);
 const source = new URL("../supabase/functions/consultar-fichas/", import.meta.url);
-const cases = JSON.parse(await readFile(new URL("../contenido/_generado/casos.json", import.meta.url), "utf8"));
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8").then(JSON.parse);
+const [cases, categories] = await Promise.all([
+  read("../contenido/_generado/casos.json"),
+  read("../contenido/estructura/categorias.json"),
+]);
+const index = buildKnowledge(cases, categories);
 await mkdir(destination, { recursive: true });
 await Promise.all([
-  ...["index.mjs", "core.mjs", "gemini.mjs"].map((name) => copyFile(new URL(name, source), new URL(name, destination))),
-  writeFile(new URL("catalog-source.json", destination),
-    JSON.stringify(buildCatalog(cases))),
+  ...["index.mjs", "core.mjs", "gemini.mjs", "retrieval.mjs"].map((name) => copyFile(new URL(name, source), new URL(name, destination))),
+  writeFile(new URL("catalog-source.json", destination), JSON.stringify(index)),
 ]);
