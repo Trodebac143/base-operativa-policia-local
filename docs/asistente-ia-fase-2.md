@@ -17,11 +17,11 @@ Supabase confirmó el proyecto activo, la organización en plan gratuito y una c
 
 ## GitHub Pages experimental
 
-El repositorio independiente `Trodebac143/base-operativa-policia-local-experimental` contendrá solo la automatización. La plantilla está en `deploy/github-pages-experimental/.github/workflows/pages.yml`. El flujo toma la rama experimental pública, comprueba los datos y la suite, exporta la aplicación con el prefijo que devuelve GitHub Pages y publica un artefacto con la versión de origen. Se ejecuta al instalar o actualizar el workflow, cada seis horas y bajo demanda. La variable `NEXT_PUBLIC_IA_SUPABASE_KEY` contiene la clave publicable. Las credenciales de Gemini permanecen en Supabase.
+El repositorio independiente `Trodebac143/base-operativa-policia-local-experimental` contiene solo la automatización. La plantilla está en `deploy/github-pages-experimental/.github/workflows/pages.yml`. El flujo toma la rama experimental pública, comprueba los datos y la suite, exporta la aplicación con el prefijo que devuelve GitHub Pages y publica un artefacto con la versión de origen. Se ejecuta al instalar o actualizar el workflow, cada seis horas y bajo demanda. El workflow usa `NEXT_PUBLIC_IA_SUPABASE_KEY` si se define como variable del repositorio. La copia instalada incluye la clave publicable como valor predeterminado. Las credenciales de Gemini permanecen en Supabase.
 
 La compilación también publica el índice derivado en `asistente-catalogo.json`. La función lo obtiene únicamente desde la URL fija del Pages experimental, usa una caché de cinco minutos por instancia y conserva la copia empaquetada o la última copia válida ante un fallo. El flujo de actualización de código y contenido tiene una única rama de origen.
 
-El conector de GitHub devolvió 403 en las interfaces GraphQL y REST al crear el repositorio. La plantilla quedó en la rama experimental. Tras la creación del repositorio vacío y la concesión del acceso a la conexión, queda configurar Pages para Actions, registrar la variable publicable e instalar el workflow. CORS ya permite `https://trodebac143.github.io`, que es el origen compartido por ambas aplicaciones. La autorización se comprueba por cuenta en cada consulta.
+Tras la creación del repositorio por su propietario, se instaló el workflow con la clave publicable. La conexión de GitHub permite publicar código y devuelve 403 al habilitar Pages desde la API. El origen permanece configurado para cuando Pages esté activo. CORS ya permite `https://trodebac143.github.io`, que es el origen compartido por ambas aplicaciones. La autorización se comprueba por cuenta en cada consulta.
 
 ## Auditoría
 
