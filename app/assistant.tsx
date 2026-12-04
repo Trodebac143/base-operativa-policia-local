@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { recognizeAlcoholemia } from "@/lib/assistant-alcoholemia.mjs";
 import "./assistant.css";
 
 const endpoint = "https://fykjtidlqkqmlyiuyugl.supabase.co";
@@ -8,6 +9,7 @@ const publishableKey = process.env.NEXT_PUBLIC_IA_SUPABASE_KEY;
 export const assistantEnabled = Boolean(publishableKey);
 
 type Reply =
+  | { kind: "alcoholemia"; reading: string | null }
   | { kind: "none" }
   | { kind: "clarify"; question: string }
   | { kind: "matches"; ids: string[] };
@@ -15,9 +17,10 @@ type Reply =
 type Props = {
   cases: ReadonlyArray<{ id: string; titulo: string }>;
   openCase: (id: string) => void;
+  openAlcoholemia: (reading: string | null) => void;
 };
 
-export function Assistant({ cases, openCase }: Props) {
+export function Assistant({ cases, openCase, openAlcoholemia }: Props) {
   const [token, setToken] = useState("");
   const [turns, setTurns] = useState<string[]>([]);
   const [replies, setReplies] = useState<Reply[]>([]);
@@ -64,7 +67,16 @@ export function Assistant({ cases, openCase }: Props) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy || !draft.trim() || turns.length >= 6 || !publishableKey) return;
-    const next = [...turns, draft.trim()];
+    const message = draft.trim();
+    const next = [...turns, message];
+    const alcohol = recognizeAlcoholemia(message);
+    if (alcohol) {
+      setError("");
+      setTurns(next);
+      setReplies([...replies, alcohol]);
+      setDraft("");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -114,6 +126,14 @@ export function Assistant({ cases, openCase }: Props) {
           const reply = replies[index];
           return <div key={index} className="ia-turn">
             <p className="ia-query">{turn}</p>
+            {reply.kind === "alcoholemia" && <div>
+              <p>{reply.reading
+                ? `Lectura reconocida: ${reply.reading} mg/L. Revisa y confirma los datos del supuesto en la calculadora.`
+                : "Puedes revisar el supuesto en la calculadora. Introduce una lectura individual del etilómetro en mg/L o indica si hubo negativa."}</p>
+              <button type="button" onClick={() => openAlcoholemia(reply.reading)}>
+                Abrir calculadora de alcoholemia
+              </button>
+            </div>}
             {reply.kind === "clarify" && <p>{reply.question}</p>}
             {reply.kind === "none" && <p>No se ha identificado un supuesto validado en el catálogo de fichas del asistente.</p>}
             {reply.kind === "matches" && <div>

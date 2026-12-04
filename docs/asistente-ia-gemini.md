@@ -6,7 +6,8 @@ El piloto de la rama `experimental/ia-gemini` añade una conversación a Inicio.
 
 - El empaquetado lee el índice generado con el proceso habitual de mantenimiento. Incluye los casos validados que abre la vista principal de la Base y extrae su ID, título, categoría y palabras clave. Tras actualizar el contenido, valida y vuelve a empaquetar y desplegar la función junto con la versión correspondiente de la interfaz.
 - El adaptador Gemini clasifica los hechos y devuelve una selección estructurada. La función valida los IDs contra el índice y convierte las solicitudes de aclaración en preguntas predefinidas. La interfaz abre cada ficha en la vista original, con sus fuentes y su lógica existente. Las sugerencias pueden ser imprecisas.
-- Cuando no encuentra una ficha, el asistente lo indica para el ámbito de su catálogo. Las calculadoras, flujos guiados y demás módulos conservan su propio acceso. El piloto no interpreta sus entradas ni ejecuta sus decisiones.
+- Ante una consulta de alcoholemia, la interfaz ofrece la calculadora existente. Si identifica una sola lectura en mg/L, la precarga para que el usuario revise y confirme los datos. Esta derivación se resuelve en el navegador.
+- Cuando no encuentra una ficha, el asistente lo indica para el ámbito de su catálogo. Las herramientas y los flujos guiados conservan su acceso propio y ejecutan sus decisiones con la lógica validada de la Base.
 - La conversación admite hasta seis mensajes de 600 caracteres. La sesión y los mensajes se mantienen en memoria de la página. El navegador envía los mensajes a Supabase y Gemini recibe los hechos y el índice público. Trabaja únicamente con supuestos ficticios y documentación pública.
 
 ## Acceso y configuración

@@ -26,8 +26,8 @@ const driverOptions: Array<{ id: DriverType; label: string }> = [
 ];
 const alcoholemiaSources = resolveSourceReferences(alcoholemia.fuentes_v3);
 
-export function AlcoholemiaView({ onBack, initialVehicle = "motor_ciclomotor", backLabel = "← Volver a Seguridad Vial" }: { onBack: () => void; initialVehicle?: VehicleType; backLabel?: string }) {
-  const [reading, setReading] = useState("");
+export function AlcoholemiaView({ onBack, initialVehicle = "motor_ciclomotor", initialReading = "", backLabel = "← Volver a Seguridad Vial" }: { onBack: () => void; initialVehicle?: VehicleType; initialReading?: string; backLabel?: string }) {
+  const [reading, setReading] = useState(initialReading);
   const [mode, setMode] = useState<AlcoholemiaMode>(alcoholemia.emp.modo_por_defecto);
   const [vehicle, setVehicle] = useState<VehicleType>(initialVehicle);
   const [driver, setDriver] = useState<DriverType>("general");

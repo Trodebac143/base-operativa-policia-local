@@ -96,3 +96,17 @@ test("el adaptador Gemini envía el índice y hechos, y la caída del proveedor 
   assert.equal(response.status, 502);
   assert.deepEqual(await response.json(), { error: "assistant_unavailable" });
 });
+
+test("una lectura de alcoholemia inequívoca abre la calculadora conservando la precisión", async () => {
+  const { recognizeAlcoholemia } = await import("../lib/assistant-alcoholemia.mjs");
+  const kind = "alcoholemia";
+  assert.deepEqual(recognizeAlcoholemia("0,44 mg/l de alcohol"), { kind, reading: "0,44" });
+  assert.deepEqual(recognizeAlcoholemia("El etilómetro marcó 0.440 MG / L."), { kind, reading: "0,440" });
+  assert.deepEqual(recognizeAlcoholemia("Alcoholemia: 0,44 mg/L y 0,40 mg/L"), { kind, reading: null });
+  assert.deepEqual(recognizeAlcoholemia("Alcoholemia: 0,44 y 0,40 mg/L"), { kind, reading: null });
+  assert.deepEqual(recognizeAlcoholemia("Alcohol en sangre: 0,44 mg/L"), { kind, reading: null });
+  assert.deepEqual(recognizeAlcoholemia("¿Es 0,44 mg/L el límite de alcohol?"), { kind, reading: null });
+  assert.deepEqual(recognizeAlcoholemia("Alcohol: -0,44 mg/L"), { kind, reading: null });
+  assert.deepEqual(recognizeAlcoholemia("Alcohol: 0,44 g/L"), { kind, reading: null });
+  assert.equal(recognizeAlcoholemia("Un coche circula con la ITV vencida"), null);
+});
