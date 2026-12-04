@@ -1,32 +1,43 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { SourceLinks } from "./source-links";
+import { modules } from "@/data/modules";
+import { operationalToolSearchEntries } from "@/data/operational-tools";
+import { seguridadPublicaSearchEntries } from "@/data/seguridad-publica";
+import type { Category, OperationalCase } from "@/data/types";
 import { recognizeAlcoholemia } from "@/lib/assistant-alcoholemia.mjs";
+import { conversationReply, createTopicIndex, hasPilotAccess, planConsultation } from "@/lib/assistant-conversation.mjs";
 import "./assistant.css";
 
 const endpoint = "https://fykjtidlqkqmlyiuyugl.supabase.co";
 const publishableKey = process.env.NEXT_PUBLIC_IA_SUPABASE_KEY;
 export const assistantEnabled = Boolean(publishableKey);
 
-type Reply =
-  | { kind: "alcoholemia"; reading: string | null }
+type BackendReply =
   | { kind: "none" }
   | { kind: "clarify"; question: string }
   | { kind: "guided"; matches: Array<{ id: string; points: string[] }>; question?: string };
+type Plan = ReturnType<typeof planConsultation>;
+type Reply = BackendReply | Plan["fallback"] | { kind: "alcoholemia"; reading: string | null };
+
+const tools = [...operationalToolSearchEntries, ...seguridadPublicaSearchEntries];
 
 type Props = {
-  cases: ReadonlyArray<{ id: string; titulo: string; fuentes: string[] }>;
-  categories: ReadonlyArray<{ id: string; nombre: string }>;
+  cases: ReadonlyArray<OperationalCase>;
+  categories: ReadonlyArray<Category>;
   openCase: (id: string) => void;
   openCategory: (id: string) => void;
+  openModule: (id: string) => void;
   openAlcoholemia: (reading: string | null) => void;
 };
 
-export function Assistant({ cases, categories, openCase, openCategory, openAlcoholemia }: Props) {
+export function Assistant({ cases, categories, openCase, openCategory, openModule, openAlcoholemia }: Props) {
+  const topicIndex = useMemo(() => createTopicIndex({ modules, categories, cases, tools }), [categories, cases]);
   const [token, setToken] = useState("");
   const [turns, setTurns] = useState<string[]>([]);
   const [replies, setReplies] = useState<Reply[]>([]);
+  const [scope, setScope] = useState<{ start: number; context: Plan["context"] | null }>({ start: 0, context: null });
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -34,6 +45,7 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
   function reset() {
     setTurns([]);
     setReplies([]);
+    setScope({ start: 0, context: null });
     setDraft("");
     setError("");
   }
@@ -71,6 +83,9 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
     if (reply.kind === "clarify") return reply.question;
     if (reply.kind === "alcoholemia") return "Ofrecí la calculadora de alcoholemia.";
     if (reply.kind === "none") return "No encontré apoyo suficiente en la Base.";
+    if ("subjects" in reply) {
+      return [...reply.subjects.map(({ name }) => name), reply.question].filter(Boolean).join(". ");
+    }
     return [reply.question, ...reply.matches.flatMap(({ id, points }) =>
       [cases.find((item) => item.id === id)?.titulo ?? categories.find((item) => item.id === id)?.nombre, ...points])]
       .filter(Boolean).join(" ").slice(0, 1400);
@@ -86,26 +101,34 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
       setError("");
       setTurns(next);
       setReplies([...replies, alcohol]);
+      setScope({ start: next.length, context: null });
       setDraft("");
       return;
     }
+    const plan = planConsultation(topicIndex, message, scope.context);
+    const start = plan.continued ? scope.start : turns.length;
     setBusy(true);
     setError("");
     try {
-      const response = await fetch(`${endpoint}/functions/v1/consultar-fichas`, {
+      const headers = { apikey: publishableKey, Authorization: `Bearer ${token}` };
+      const response = plan.useModel ? await fetch(`${endpoint}/functions/v1/consultar-fichas`, {
         method: "POST",
-        headers: { apikey: publishableKey, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ history: [
-          ...turns.map((user, index) => ({ user, assistant: replyContext(replies[index]) })),
+          ...turns.slice(start).map((user, index) => ({ user, assistant: replyContext(replies[start + index]) })),
           { user: message },
         ] }),
         signal: AbortSignal.timeout(30000),
+      }) : await fetch(`${endpoint}/auth/v1/user`, {
+        headers,
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
       });
       if (response.status === 401) {
         setToken("");
         reset();
         setError("La sesión ha caducado. Vuelve a iniciar sesión.");
-      } else if (response.status === 403) {
+      } else if (response.status === 403 || (!plan.useModel && response.ok && !hasPilotAccess(await response.json()))) {
         setError("El acceso al asistente está reservado a las cuentas y entornos autorizados.");
       } else if (response.status === 429) {
         const failure = await response.json().catch(() => null);
@@ -115,7 +138,7 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
       } else if (!response.ok) {
         setError("El asistente no pudo procesar la consulta. Puedes volver a intentarlo o buscar en los módulos.");
       } else {
-        const reply: Reply = await response.json();
+        const reply = plan.useModel ? conversationReply(plan, await response.json() as BackendReply) : plan.fallback;
         if (reply.kind === "guided" && !reply.matches.every(({ id }) =>
           cases.some((item) => item.id === id) || categories.some((item) => item.id === id))) {
           setError("El catálogo del asistente y el de la aplicación tienen versiones diferentes.");
@@ -123,6 +146,11 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
         }
         setTurns(next);
         setReplies([...replies, reply]);
+        const asked = "question" in reply && reply.question ? [...plan.context.asked, reply.question] : plan.context.asked;
+        const ids = reply.kind === "guided" && !plan.context.ids.length
+          ? [...new Set(reply.matches.map(({ id }) => cases.find((item) => item.id === id)?.categoria ?? id))]
+          : plan.context.ids;
+        setScope({ start, context: reply.kind === "none" ? null : { ...plan.context, ids, asked } });
         setDraft("");
       }
     } catch {
@@ -137,7 +165,7 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
 
   return <section className="ia-panel" aria-labelledby="ia-title">
     <h2 id="ia-title">Asistente operativo</h2>
-    <p>Describe un supuesto ficticio para consultar las fichas y herramientas de la Base. Evita incluir datos personales.</p>
+    <p>Escribe una materia o describe un supuesto ficticio. Evita incluir datos personales.</p>
     {!token ? <form onSubmit={signIn} className="ia-form">
       <label>Correo de la cuenta piloto<input name="email" type="email" autoComplete="username" required /></label>
       <label>Contraseña<input name="password" type="password" autoComplete="current-password" required /></label>
@@ -157,7 +185,17 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
               </button>
             </div>}
             {reply.kind === "clarify" && <p>{reply.question}</p>}
-            {reply.kind === "none" && <p>No he encontrado información validada suficiente para orientar este supuesto.</p>}
+            {reply.kind === "none" && <p>No he encontrado una materia aplicable en las fichas y herramientas de la Base.</p>}
+            {(reply.kind === "needs_facts" || reply.kind === "ambiguous") && <>
+              {reply.kind === "needs_facts" && <p>Materia reconocida: {reply.subjects.map(({ name }) => name).join(" y ")}.</p>}
+              {reply.question && <p>{reply.question}</p>}
+              <div className="ia-actions">{reply.subjects.map(({ id, name, parent }) =>
+                <button type="button" key={id} onClick={() => id === "seguridad_vial_alcoholemia"
+                  ? openAlcoholemia(null) : parent ? openCategory(id) : openModule(id)}>
+                  Abrir {name}
+                </button>)}
+              </div>
+            </>}
             {reply.kind === "guided" && <>
               {reply.question && <p>{reply.question}</p>}
               {reply.matches.map(({ id, points }) => {
@@ -178,7 +216,7 @@ export function Assistant({ cases, categories, openCase, openCategory, openAlcoh
         })}
       </div>}
       <form onSubmit={submit} className="ia-form">
-        <label htmlFor="ia-message">{awaitingClarification ? "Añade la aclaración" : "Describe el supuesto ficticio"}</label>
+        <label htmlFor="ia-message">{awaitingClarification ? "Añade la aclaración" : "Escribe una materia o describe el supuesto ficticio"}</label>
         <textarea id="ia-message" rows={3} maxLength={600} value={draft} onChange={(event) => setDraft(event.target.value)} disabled={busy || turns.length >= 6} />
         {turns.length >= 6 && <p>Has alcanzado el límite de seis mensajes. Inicia otra consulta para continuar.</p>}
         <div className="ia-actions">

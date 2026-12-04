@@ -1,5 +1,6 @@
 import { buildCatalog } from "../supabase/functions/consultar-fichas/core.mjs";
 import { operationalToolSearchEntries } from "../data/operational-tools.ts";
+import { retrievalKeywordGroups, topicAliases } from "../data/assistant-topics.mjs";
 import { containsInternalInterfaceLanguage, visibleTextList } from "../data/visibility.ts";
 
 export function buildKnowledge(cases, categories) {
@@ -12,7 +13,8 @@ export function buildKnowledge(cases, categories) {
       title: item.titulo,
       category: item.categoria,
       categoryTitle: categoryNames.get(item.categoria),
-      keywords: item.palabras_clave,
+      keywords: [...new Set([...item.palabras_clave, ...(retrievalKeywordGroups[item.categoria] ?? [])
+        .filter((group) => group.some((word) => item.palabras_clave.includes(word))).flat()])],
       checks: visibleTextList(item.que_comprobar),
       warnings: visibleTextList(item.advertencias),
       result: containsInternalInterfaceLanguage(item.resultado) ? undefined : item.resultado,
@@ -24,7 +26,8 @@ export function buildKnowledge(cases, categories) {
       title: category.nombre,
       category: category.id,
       categoryTitle: category.nombre,
-      keywords: [category.descripcion ?? "", ...operationalToolSearchEntries.filter((tool) => tool.categoria === category.id).flatMap((tool) => tool.sinonimos)],
+      keywords: [...new Set([category.descripcion ?? "", ...(topicAliases[category.id] ?? []), ...operationalToolSearchEntries
+        .filter((tool) => tool.categoria === category.id).flatMap(({ titulo, sinonimos }) => [titulo, ...sinonimos])])],
       checks: [],
       warnings: [],
       guided: true,
